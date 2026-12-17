@@ -339,7 +339,7 @@ if(window.AFRAME){
   <a-entity id="jugador" position="0 0 8" movimiento-convive>
     <a-entity id="camara" camera look-controls wasd-controls="enabled: false" position="0 1.65 0">
       <a-entity id="reticula" cursor="fuse: true; fuseTimeout: 1250" raycaster="objects: .touchable; far: 10" geometry="primitive: ring; radiusInner: 0.006; radiusOuter: 0.011" material="color: #167c79; shader: flat; opacity: 0.8" position="0 0 -0.85"></a-entity>
-      <a-entity id="vrHud" visible="false" position="-0.56 -0.20 -1.08" rotation="0 17 0">
+      <a-entity id="vrHud" visible="false" position="-0.57 -0.13 -1.15" rotation="0 16 0">
         <a-plane width="0.74" height="0.50" color="#173943" material="shader: flat; transparent: true; opacity: 0.88; side: double; depthTest: false" ui-priority="order: 9990"></a-plane>
         <a-entity position="0 0.18 0.01" text="value: PROGRESO; align: center; color: #e8fffb; width: 0.92; wrapCount: 18; font: mozillavr" ui-priority="order: 9991"></a-entity>
         <a-entity id="vrHudText" position="-0.26 -0.02 0.01" text="value: Cargando...; align: left; color: #d6f7ef; width: 0.64; wrapCount: 30; baseline: top; font: mozillavr" ui-priority="order: 9991"></a-entity>
@@ -682,18 +682,17 @@ function renderHud(){let count=order.filter(x=>state.done.has(x)).length;
  updateVRHud(count);
 }
 function updateVRHud(count=order.filter(x=>state.done.has(x)).length){
- const finalState=state.done.has('final')?'✓':(count<4?'🔒':'•');
+ const finalState=state.done.has('final')?'HECHO':(count<4?'BLOQUEADO':'PENDIENTE');
  const lines=[
    `Zonas: ${count}/4`,
    `Mensajes: ${state.found.size}/5`,
    `Historias: ${state.galleryRead.size}/2`,
-   `Patio ${state.done.has('patio')?'✓':'•'}  Pasillo ${state.done.has('pasillo')?'✓':'•'}`,
-   `Redes ${state.done.has('redes')?'✓':'•'}  Bienestar ${state.done.has('bienestar')?'✓':'•'}`,
+   `Patio ${state.done.has('patio')?'OK':'--'}  Pasillo ${state.done.has('pasillo')?'OK':'--'}`,
+   `Redes ${state.done.has('redes')?'OK':'--'}  Bienestar ${state.done.has('bienestar')?'OK':'--'}`,
    `Final ${finalState}`
  ];
  const t=$('vrHudText');
- if(t)t.setAttribute('text','value',lines.join('
-'));
+ if(t)t.setAttribute('text','value',lines.join('\n'));
 }
 function buildMiniMap(){const ns='http://www.w3.org/2000/svg';const g=$('mapPoints');for(const id of [...order,'final']){
  const c=chapters[id];const circ=document.createElementNS(ns,'circle');circ.setAttribute('cx',96+c.x*1.8);circ.setAttribute('cy',15+(8-c.z)*1.9);circ.setAttribute('r',7);circ.setAttribute('fill',c.color);circ.dataset.id=id;circ.setAttribute('stroke','#fff');circ.setAttribute('stroke-width',2);g.appendChild(circ);

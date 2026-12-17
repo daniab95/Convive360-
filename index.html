@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CONVIVE 360 · Misión Aliados · IES Carmen de Burgos Seguí</title>
+<title>CONVIVE 360 · Progreso fijo y cursor visible · IES Carmen de Burgos Seguí</title>
 <meta name="description" content="Aventura educativa 3D y VR sobre convivencia, bienestar emocional y prevención del acoso escolar. Situaciones ficticias, sin recogida de datos personales.">
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
 <style>
@@ -157,6 +157,42 @@ if(window.AFRAME){
       this.el.removeEventListener('object3dset',this.applyPriority);
       this.el.removeEventListener('materialtextureloaded',this.applyPriority);
     }
+  });
+  // Marca visual en el extremo de cada rayo VR. Oscura/ámbar sobre tarjetas claras.
+  AFRAME.registerComponent('puntero-contraste',{
+    init:function(){
+      this.marker=document.createElement('a-entity');
+      this.marker.setAttribute('visible','false');
+      const outer=document.createElement('a-ring');
+      outer.setAttribute('radius-inner','0.012');outer.setAttribute('radius-outer','0.025');
+      outer.setAttribute('material','shader: flat; color: #0c2532; side: double; depthTest: false; depthWrite: false');
+      outer.setAttribute('ui-priority','order: 10060');
+      this.marker.appendChild(outer);
+      const inner=document.createElement('a-circle');
+      inner.setAttribute('radius','0.008');inner.setAttribute('position','0 0 0.002');
+      inner.setAttribute('material','shader: flat; color: #ffbf44; side: double; depthTest: false; depthWrite: false');
+      inner.setAttribute('ui-priority','order: 10061');
+      this.marker.appendChild(inner);
+      this.el.sceneEl.appendChild(this.marker);
+      this.headPos=new AFRAME.THREE.Vector3();
+      this.toward=new AFRAME.THREE.Vector3();
+      this.headQuat=new AFRAME.THREE.Quaternion();
+    },
+    tick:function(){
+      const scene=this.el.sceneEl;
+      if(!scene.is('vr-mode')){this.marker.object3D.visible=false;return;}
+      const ray=this.el.components.raycaster;
+      const hit=ray&&ray.intersections&&ray.intersections[0];
+      const head=document.getElementById('camara');
+      if(!hit||!hit.point||!head){this.marker.object3D.visible=false;return;}
+      head.object3D.getWorldPosition(this.headPos);
+      this.toward.copy(this.headPos).sub(hit.point).normalize();
+      this.marker.object3D.position.copy(hit.point).addScaledVector(this.toward,.015);
+      head.object3D.getWorldQuaternion(this.headQuat);
+      this.marker.object3D.quaternion.copy(this.headQuat);
+      this.marker.object3D.visible=true;
+    },
+    remove:function(){if(this.marker)this.marker.remove();}
   });
   AFRAME.registerComponent('cartel-hacia-jugador' ,{
     init:function(){this.target=new AFRAME.THREE.Vector3();this.from=new AFRAME.THREE.Vector3();this.next=0;},
@@ -338,15 +374,14 @@ if(window.AFRAME){
   <a-entity id="mundo"></a-entity>
   <a-entity id="jugador" position="0 0 8" movimiento-convive>
     <a-entity id="camara" camera look-controls wasd-controls="enabled: false" position="0 1.65 0">
-      <a-entity id="reticula" cursor="fuse: true; fuseTimeout: 1250" raycaster="objects: .touchable; far: 10" geometry="primitive: ring; radiusInner: 0.006; radiusOuter: 0.011" material="color: #167c79; shader: flat; opacity: 0.8" position="0 0 -0.85"></a-entity>
-      <a-entity id="vrHud" visible="false" position="-0.57 -0.13 -1.15" rotation="0 16 0">
-        <a-plane width="0.74" height="0.50" color="#173943" material="shader: flat; transparent: true; opacity: 0.88; side: double; depthTest: false" ui-priority="order: 9990"></a-plane>
-        <a-entity position="0 0.18 0.01" text="value: PROGRESO; align: center; color: #e8fffb; width: 0.92; wrapCount: 18; font: mozillavr" ui-priority="order: 9991"></a-entity>
-        <a-entity id="vrHudText" position="-0.26 -0.02 0.01" text="value: Cargando...; align: left; color: #d6f7ef; width: 0.64; wrapCount: 30; baseline: top; font: mozillavr" ui-priority="order: 9991"></a-entity>
+      <!-- Retícula de alto contraste para carteles blancos: borde oscuro y centro ámbar. -->
+      <a-entity id="reticula" cursor="fuse: true; fuseTimeout: 1250" raycaster="objects: .touchable; far: 10" position="0 0 -0.85">
+        <a-ring radius-inner="0.011" radius-outer="0.023" material="shader: flat; color: #0e2938; side: double; depthTest: false; depthWrite: false" ui-priority="order: 10050"></a-ring>
+        <a-ring radius-inner="0.004" radius-outer="0.0105" position="0 0 0.003" material="shader: flat; color: #ffbf44; side: double; depthTest: false; depthWrite: false" ui-priority="order: 10051"></a-ring>
       </a-entity>
     </a-entity>
-    <a-entity id="mandoIzquierdo" laser-controls="hand: left" raycaster="objects: .touchable; far: 7"></a-entity>
-    <a-entity id="mandoDerecho" laser-controls="hand: right" raycaster="objects: .touchable; far: 7"></a-entity>
+    <a-entity id="mandoIzquierdo" laser-controls="hand: left" raycaster="objects: .touchable; far: 7" puntero-contraste line="color: #e6a739; opacity: 0.9"></a-entity>
+    <a-entity id="mandoDerecho" laser-controls="hand: right" raycaster="objects: .touchable; far: 7" puntero-contraste line="color: #e6a739; opacity: 0.9"></a-entity>
   </a-entity>
   <!-- Panel VR mediante lienzo 2D: cada línea está limitada al espacio disponible.
        Los botones 3D invisibles se colocan delante de las zonas dibujadas. -->
@@ -614,6 +649,33 @@ function makeTerminal(id){const c=chapters[id];const ring=el('a-entity',{positio
   hit.classList.add('touchable');hit.dataset.action='mission';hit.dataset.id=id;
   return ring;
 }
+// Cartel de progreso permanente en el cruce central del instituto virtual.
+// Esta entidad cuelga de "mundo", NO de la cámara: permanece inmóvil cuando giramos.
+function makeProgressBoard(){
+  const root=el('a-entity',{id:'tablonProgreso',position:'0 0 -33'});
+  for(const x of [-1.69,1.69])cylinder(x,1.45,0,.074,2.9,'#516d76',root);
+  box(0,2.03,0,3.75,2.38,.13,'#153e4c',root);
+  box(0,3.11,0,3.72,.19,.16,'#3caeaa',root);
+  box(0,.27,0,3.74,.23,.70,'#8da5a2',root);
+  for(const isBack of [false,true]){
+    // Hay texto en las dos caras para poder consultarlo desde cualquiera de los lados.
+    const side=el('a-entity',{position:V(0,0,isBack?-.085:.085),rotation:V(0,isBack?180:0,0)},root);
+    const depth=.006;
+    const heading=text3('TU PROGRESO',0,2.88,depth,3.38,'#ffffff',side,{'wrap-count':25});
+    text3('CONVIVE 360',0,2.56,depth,2.60,'#a8ebe5',side,{'wrap-count':25});
+    const counter=text3('ZONAS 0/4  ·  PISTAS 0/5  ·  HISTORIAS 0/2',0,2.27,depth,3.35,'#f8e6ab',side,{'wrap-count':70});
+    counter.classList.add('resumenProgreso');
+    const names=[['patio','PATIO'],['pasillo','PASILLO'],['redes','AULA DIGITAL'],['bienestar','BIENESTAR'],['final','ORIENTACION']];
+    for(let i=0;i<names.length;i++){
+      const [id,label]=names[i],y=1.95-i*.25;
+      el('a-text',{value:label,position:V(-1.54,y,depth),width:2.65,color:'#ffffff',align:'left',font:'mozillavr'},side);
+      const status=el('a-text',{value:'PENDIENTE',position:V(1.48,y,depth),width:1.55,color:'#e2edf0',align:'right',font:'mozillavr'},side);
+      status.classList.add('estadoProgresoZona');status.dataset.id=id;
+    }
+    text3('COMPLETA LAS 4 ZONAS PARA ABRIR EL FINAL',0,.77,depth,3.28,'#b3e4db',side,{'wrap-count':49});
+  }
+  return root;
+}
 function makeReminder(index){const d=reminders[index];const parent=el('a-entity',{position:V(d.x,0,d.z)});
   cylinder(0,.25,0,.65,.5,'#5b998f',parent);
   sphere(0,1.2,0,.43,'#f8e6a8',parent,{material:'color: #ffdfa2; emissive: #cba369; emissiveIntensity: .25'});
@@ -643,6 +705,7 @@ function buildWorld(){
   [[-28,-19,'#bd93be',80],[-30,-14,'#5f9bad',0],[-19,-24,'#8dc69c',150],[21,-21,'#ba9b69',65],[28,-20,'#a98cc5',0],[-28,-51,'#8ca9d2',30],[-18,-52,'#d29580',180],[25,-51,'#80b8ae',0],[20,-46,'#e0b26c',160]].forEach(a=>person(...a));
   for(const id of [...order,'final']){makeTerminal(id);makeWayfinding(id);}
   reminders.forEach((v,i)=>makeReminder(i));
+  makeProgressBoard();
   // Puerta de bienvenida y panel de orientación del recorrido.
   box(-4,2.55,6,.45,5.1,.5,'#4d918b');box(4,2.55,6,.45,5.1,.5,'#4d918b');
   for(const xx of [-4,4])for(const yy of [.66,1.56,2.46,3.36])box(xx,yy,6.28,.45,.48,.12,yy===1.56?'#f0be6a':yy===2.46?'#74b9ce':'#c88aaf');
@@ -682,17 +745,18 @@ function renderHud(){let count=order.filter(x=>state.done.has(x)).length;
  updateVRHud(count);
 }
 function updateVRHud(count=order.filter(x=>state.done.has(x)).length){
- const finalState=state.done.has('final')?'HECHO':(count<4?'BLOQUEADO':'PENDIENTE');
- const lines=[
-   `Zonas: ${count}/4`,
-   `Mensajes: ${state.found.size}/5`,
-   `Historias: ${state.galleryRead.size}/2`,
-   `Patio ${state.done.has('patio')?'OK':'--'}  Pasillo ${state.done.has('pasillo')?'OK':'--'}`,
-   `Redes ${state.done.has('redes')?'OK':'--'}  Bienestar ${state.done.has('bienestar')?'OK':'--'}`,
-   `Final ${finalState}`
- ];
- const t=$('vrHudText');
- if(t)t.setAttribute('text','value',lines.join('\n'));
+ // Tablero fijo en el mundo: nunca sigue al visor ni a la cámara.
+ for(const row of document.querySelectorAll('.estadoProgresoZona')){
+   const id=row.dataset.id;
+   const finished=state.done.has(id);
+   const locked=id==='final'&&count<4&&!finished;
+   const value=finished?'COMPLETADO':locked?'BLOQUEADO':'PENDIENTE';
+   row.setAttribute('value',value);
+   row.setAttribute('color',finished?'#8df1c3':locked?'#f0ca85':'#e2edf0');
+ }
+ for(const v of document.querySelectorAll('.resumenProgreso')){
+   v.setAttribute('value',`ZONAS ${count}/4   ·   PISTAS ${state.found.size}/5   ·   HISTORIAS ${state.galleryRead.size}/2`);
+ }
 }
 function buildMiniMap(){const ns='http://www.w3.org/2000/svg';const g=$('mapPoints');for(const id of [...order,'final']){
  const c=chapters[id];const circ=document.createElementNS(ns,'circle');circ.setAttribute('cx',96+c.x*1.8);circ.setAttribute('cy',15+(8-c.z)*1.9);circ.setAttribute('r',7);circ.setAttribute('fill',c.color);circ.dataset.id=id;circ.setAttribute('stroke','#fff');circ.setAttribute('stroke-width',2);g.appendChild(circ);
@@ -1051,7 +1115,6 @@ function bind(){
     document.querySelectorAll('.cartelTerminalVR').forEach(e=>e.object3D.scale.setScalar(.78));
     if($('panelFotos'))$('panelFotos').object3D.scale.setScalar(.65);
     if(state.current){positionVRPanel();$('panelVR').setAttribute('visible',true);vrTargetPriority(true);}
-    $('vrHud').setAttribute('visible',true);
     updateVRHud();
     window.gameBlocked=!!state.current;
   });
@@ -1061,7 +1124,7 @@ function bind(){
     player.object3D.position.x/=VR_WORLD_SCALE;player.object3D.position.z/=VR_WORLD_SCALE;
     document.querySelectorAll('.cartelZonaVR,.cartelTerminalVR').forEach(e=>e.object3D.scale.setScalar(1));
     if($('panelFotos'))$('panelFotos').object3D.scale.setScalar(1);
-    $('panelVR').setAttribute('visible',false);$('vrHud').setAttribute('visible',false);vrTargetPriority(false);$('dialog').style.display=state.current?'block':'none';
+    $('panelVR').setAttribute('visible',false);vrTargetPriority(false);$('dialog').style.display=state.current?'block':'none';
   });
  let latest=0;scene.addEventListener('loaded',()=>{setInterval(()=>{if(!window.gameBlocked){updateMap();updateMobileAction();const near=nearest();
      const gal=nearestGallery();

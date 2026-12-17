@@ -135,28 +135,57 @@ if(window.AFRAME){
       this.keys=Object.create(null);this.stick={x:0,y:0};
       this.head=null;this.left=null;this.scene=this.el.sceneEl;
       this.forward=new AFRAME.THREE.Vector3();this.quat=new AFRAME.THREE.Quaternion();this.headPos=new AFRAME.THREE.Vector3();
+      this.smooth={x:0,y:0};
       this.down=e=>{if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft'].includes(e.code)){
         if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)&&!window.gameBlocked)e.preventDefault();this.keys[e.code]=true;}};
       this.up=e=>{this.keys[e.code]=false;};
-      this.blur=()=>{this.keys=Object.create(null);this.stick={x:0,y:0};};
+      this.blur=()=>{this.keys=Object.create(null);this.stick={x:0,y:0};this.smooth={x:0,y:0};};
       window.addEventListener('keydown',this.down);window.addEventListener('keyup',this.up);window.addEventListener('blur',this.blur);
       this.bind=()=>{this.head=document.getElementById('camara');this.left=document.getElementById('mandoIzquierdo');
         if(this.left)this.left.addEventListener('thumbstickmoved',e=>{this.stick.x=Number(e.detail.x)||0;this.stick.y=Number(e.detail.y)||0;});};
       if(this.scene.hasLoaded)this.bind();else this.scene.addEventListener('loaded',this.bind,{once:true});
-      this.scene.addEventListener('exit-vr',()=>{this.stick={x:0,y:0};});
+      this.scene.addEventListener('exit-vr',()=>{this.stick={x:0,y:0};this.smooth={x:0,y:0};});
+      this.scene.addEventListener('enter-vr',()=>{this.stick={x:0,y:0};this.smooth={x:0,y:0};});
     },
     tick:function(time,delta){
       if(!delta||delta>180||!this.head||window.gameBlocked)return;
       const vr=this.scene.is('vr-mode');
       const touch=window.convivenciaTouch || {x:0,y:0};
-       let x=vr?this.stick.x:Math.max(-1,Math.min(1,Number(!!(this.keys.KeyD||this.keys.ArrowRight))-Number(!!(this.keys.KeyA||this.keys.ArrowLeft))+touch.x));
-       let y=vr?-this.stick.y:Math.max(-1,Math.min(1,Number(!!(this.keys.KeyW||this.keys.ArrowUp))-Number(!!(this.keys.KeyS||this.keys.ArrowDown))+touch.y));
-      const len=Math.hypot(x,y);if(len<(vr?.19:.06))return;
+      let x=vr?this.stick.x:Math.max(-1,Math.min(1,Number(!!(this.keys.KeyD||this.keys.ArrowRight))-Number(!!(this.keys.KeyA||this.keys.ArrowLeft))+touch.x));
+      let y=vr?-this.stick.y:Math.max(-1,Math.min(1,Number(!!(this.keys.KeyW||this.keys.ArrowUp))-Number(!!(this.keys.KeyS||this.keys.ArrowDown))+touch.y));
+      if(vr){
+        // WebXR: se lee el gamepad directamente como alternativa a thumbstickmoved.
+        // Quest suele informar del stick izquierdo en los ejes 2/3 (o 0/1).
+        const renderer=this.scene.renderer;
+        const session=renderer && renderer.xr && renderer.xr.getSession();
+        const sources=session?Array.from(session.inputSources||[]):[];
+        const left=sources.find(s=>s.handedness==='left'&&s.gamepad);
+        if(left){
+          const axes=left.gamepad.axes||[];
+          const ix=axes.length>=4?2:0, iy=axes.length>=4?3:1;
+          const gx=Number(axes[ix]), gy=Number(axes[iy]);
+          if(Number.isFinite(gx)&&Number.isFinite(gy)){
+            // Prioriza los ejes nativos; si aún no publican movimiento, conserva el evento A-Frame.
+            if(Math.hypot(gx,gy)>.08 || Math.hypot(this.stick.x,this.stick.y)<.08){x=gx;y=-gy;}
+          }
+        }
+      }
+      // Zona muerta y aceleración progresiva: no saltar al desplazamiento máximo en Quest.
+      if(vr){
+        const dead=.22, mag=Math.hypot(x,y);
+        if(mag<dead){x=0;y=0;}
+        else{const adjusted=Math.min(1,(mag-dead)/(1-dead));x=x/mag*adjusted;y=y/mag*adjusted;}
+        const blend=Math.min(1,delta/170);
+        this.smooth.x+=(x-this.smooth.x)*blend;
+        this.smooth.y+=(y-this.smooth.y)*blend;
+        x=this.smooth.x;y=this.smooth.y;
+      }
+      const len=Math.hypot(x,y);if(len<.025)return;
       if(len>1){x/=len;y/=len;}
       this.head.object3D.getWorldQuaternion(this.quat);
       this.forward.set(0,0,-1).applyQuaternion(this.quat);this.forward.y=0;
       if(this.forward.lengthSq()<.001)return;this.forward.normalize();
-      const speed=(vr?1.6:(document.body.classList.contains('is-touch')?2.8:(this.keys.ShiftLeft?5:3.4))), step=Math.min(delta,55)/1000*speed;
+      const speed=(vr?1.18:(document.body.classList.contains('is-touch')?2.8:(this.keys.ShiftLeft?5:3.4))), step=Math.min(delta,55)/1000*speed;
       const dx=(this.forward.x*y-this.forward.z*x)*step,dz=(this.forward.z*y+this.forward.x*x)*step;
       this.head.object3D.getWorldPosition(this.headPos);
       const p=this.el.object3D.position;
@@ -189,7 +218,7 @@ if(window.AFRAME){
     <g id="mapPoints"></g>
     <circle id="mapYou" cx="96" cy="15" r="5" fill="#185a76" stroke="#fff" stroke-width="2"/>
   </svg>
-  <div class="keys">PC: <b>WASD</b> caminar · ratón mirar · <b>E</b> interactuar cerca.<br>Móvil: <b>flechas táctiles</b> caminar · deslizar para mirar · <b>INTERACTUAR</b>.<br>Quest 3S: <b>stick izquierdo</b> andar · <b>gatillo</b> seleccionar.<br>📸 Visita las dos fotos reales para descubrir el centro.</div>
+  <div class="keys">PC: <b>WASD</b> caminar · ratón mirar · <b>E</b> interactuar cerca.<br>Móvil: <b>flechas táctiles</b> caminar · deslizar para mirar · <b>INTERACTUAR</b>.<br>Quest 3S: <b>stick izquierdo</b> andar despacio · <b>gatillo</b> seleccionar · <b>A</b> interactuar · <b>Y</b> cambiar de zona.<br>📸 Visita las dos fotos reales para descubrir el centro.</div>
   <button type="button" id="helpBtn">Controles y seguridad</button>
 </aside>
 
@@ -218,7 +247,7 @@ if(window.AFRAME){
 </div>
 <div id="overlay">
   <section class="startCard" aria-labelledby="introTitle">
-    <div class="eyebrow">AVENTURA INTERACTIVA · 10-15 MIN</div>
+    <div class="eyebrow">AVENTURA INTERACTIVA · VR CONFORTABLE · 10-15 MIN</div>
     <h2 id="introTitle">Una decisión<br>puede cambiar mucho.</h2>
     <p style="margin-top:0;font-weight:800;color:#217b77">IES Carmen de Burgos Seguí · Alovera (Guadalajara)</p>
     <p>Explora cinco espacios virtuales inspirados en el IES Carmen de Burgos Seguí de Alovera. En cuatro de ellos encontrarás situaciones de convivencia, ciberacoso y bienestar emocional. Toma decisiones, escucha las consecuencias y construye un plan de apoyo al final.</p>
@@ -249,8 +278,13 @@ if(window.AFRAME){
   <a-entity id="jugador" position="0 0 8" movimiento-convive>
     <a-entity id="camara" camera look-controls wasd-controls="enabled: false" position="0 1.65 0">
       <a-entity id="reticula" cursor="fuse: true; fuseTimeout: 1250" raycaster="objects: .touchable; far: 10" geometry="primitive: ring; radiusInner: 0.006; radiusOuter: 0.011" material="color: #167c79; shader: flat; opacity: 0.8" position="0 0 -0.85"></a-entity>
-      <a-entity id="panelVR" visible="false" position="0 0 -2.85">
-        <a-plane width="3.95" height="3.45" material="color: #f9fffd; shader: flat; side: double; opacity: 0.98" position="0 0 0"></a-plane>
+    </a-entity>
+    <a-entity id="mandoIzquierdo" laser-controls="hand: left" raycaster="objects: .touchable; far: 7"></a-entity>
+    <a-entity id="mandoDerecho" laser-controls="hand: right" raycaster="objects: .touchable; far: 7"></a-entity>
+  </a-entity>
+  <!-- Las preguntas ya NO siguen la cabeza: se muestran como un panel de lectura fijo y pequeño. -->
+  <a-entity id="panelVR" visible="false" scale="0.39 0.39 0.39" position="0 1.65 -2.1">
+        <a-plane width="3.95" height="3.45" material="color: #f9fffd; shader: flat; side: double; opacity: 0.98; depthTest: false" position="0 0 0"></a-plane>
         <a-plane width="3.95" height="0.13" material="color: #39a18d; shader: flat" position="0 1.66 0.012"></a-plane>
         <a-text id="vrTag" value="MISION" position="-1.74 1.35 0.022" width="3.4" color="#237870" font="mozillavr" height=".2"></a-text>
         <a-text id="vrTitle" value="CONVIVE 360" position="-1.74 1.05 0.022" width="3.4" color="#193646" font="mozillavr" wrap-count="36"></a-text>
@@ -258,10 +292,6 @@ if(window.AFRAME){
         <a-text id="vrQuestion" value="Pregunta" position="-1.74 .06 0.022" width="3.42" color="#184d57" font="mozillavr" wrap-count="48"></a-text>
         <a-entity id="vrButtons"></a-entity>
         <a-text value="Apunta y pulsa gatillo · O mira una opción 1,3 s" align="center" position="0 -1.64 0.025" width="3.3" color="#59817f" font="mozillavr"></a-text>
-      </a-entity>
-    </a-entity>
-    <a-entity id="mandoIzquierdo" laser-controls="hand: left" raycaster="objects: .touchable; far: 10"></a-entity>
-    <a-entity id="mandoDerecho" laser-controls="hand: right" raycaster="objects: .touchable; far: 10"></a-entity>
   </a-entity>
 </a-scene>
 <script>
@@ -451,6 +481,7 @@ function makeWayfinding(id){
   cylinder(0,1.28,0,.067,2.55,'#617a80',post);
   box(0,.10,0,.62,.20,.62,'#d1d9d3',post);
   const sign=el('a-entity',{position:'0 2.70 0','cartel-hacia-jugador':''},post);
+  sign.classList.add('cartelZonaVR');
   box(0,0,0,4.1,1.18,.12,'#153e4c',sign);
   box(0,.53,.068,4.06,.105,.032,c.color,sign);
   text3(c.name.toUpperCase(),0,.18,.091,3.70,'#ffffff',sign,{'wrap-count':23});
@@ -489,7 +520,7 @@ function entranceInspired(){
 }
 function photoBoard(){
   // Fotos aportadas por el docente; también quedan visibles dentro de las gafas.
-  const p=el('a-entity',{position:'-12 0 3'});
+  const p=el('a-entity',{id:'panelFotos',position:'-12 0 3'});
   for(const x of [-2.25,2.25])cylinder(x,1.20,0,.065,2.4,'#748e94',p);
   box(0,2.45,0,6.15,3.27,.13,'#244753',p);
   text3('EL CENTRO REAL',0,3.73,.09,5.8,'#ecfbf7',p,{wrapCount:26});
@@ -513,6 +544,7 @@ function makeTerminal(id){const c=chapters[id];const ring=el('a-entity',{positio
   sphere(0,2.20,0,.44,c.color,ring,{material:`color: ${c.color}; emissive: ${c.color}; emissiveIntensity: .32`});
   el('a-torus',{position:'0 2.19 0',radius:'.67',radiusTubular:'.035',color:c.color,animation:'property: rotation; to: 0 360 0; dur: 7000; loop: true; easing: linear'},ring);
   const holder=el('a-entity',{position:'0 1.15 0',rotation:'0 0 0'},ring);
+  holder.classList.add('cartelTerminalVR');
   box(0,.15,0,3,.83,.15,'#204854',holder);
   text3(c.name.toUpperCase(),0,.30,.095,3.7,'#fafffb',holder,{wrapCount:18});
   text3(id==='final'?'FINAL · 4 ZONAS':c.short,0,.05,.095,3.3,'#e1f7f1',holder,{wrapCount:30});
@@ -568,7 +600,7 @@ function buildWorld(){
   // Caminos de baldosas suaves con límites visibles, sin barandillas que provoquen choques.
   for(let x=-38;x<=38;x+=4)for(const z of [-32,-64])sphere(x,.05,z,.12,'#e6c792');
 }
-function distanceTo(x,z){const p=camera.object3D.getWorldPosition(new AFRAME.THREE.Vector3());return Math.hypot(p.x-x,p.z-z);}
+function distanceTo(x,z){const p=camera.object3D.getWorldPosition(new AFRAME.THREE.Vector3());const s=mundo.object3D.scale.x||1;return Math.hypot(p.x-x*s,p.z-z*s)/s;}
 function showMessage(s,delay=3300){const box=$('banner');box.textContent=s;box.style.display='block';clearTimeout(msgTimeout);msgTimeout=setTimeout(()=>{box.style.display='none'},delay);$('hint').textContent=s;}
 function nearest(){let best=null,min=1e6;for(const id of [...order,'final']){
   const c=chapters[id],d=distanceTo(c.x,c.z);if(d<min){best=id;min=d;}}
@@ -596,20 +628,38 @@ function buildMiniMap(){const ns='http://www.w3.org/2000/svg';const g=$('mapPoin
 }
 function updateMap(){const p=camera.object3D.getWorldPosition(new AFRAME.THREE.Vector3());$('mapYou').setAttribute('cx',Math.max(4,Math.min(188,96+p.x*1.8)));$('mapYou').setAttribute('cy',Math.max(4,Math.min(203,15+(8-p.z)*1.9)));}
 const vrButtonHolder=$('vrButtons');
+ const VR_WORLD_SCALE=.80;
+ function positionVRPanel(){
+   // Se coloca a 2.05 m delante de donde mira el alumno, anclado al mundo.
+   // No se vuelve a mover hasta que termine el diálogo: evita paneles pegados a los ojos.
+   const panel=$('panelVR').object3D;
+   const pos=camera.object3D.getWorldPosition(new AFRAME.THREE.Vector3());
+   const q=camera.object3D.getWorldQuaternion(new AFRAME.THREE.Quaternion());
+   const forward=new AFRAME.THREE.Vector3(0,0,-1).applyQuaternion(q);
+   forward.y=0;
+   if(forward.lengthSq()<.001)forward.set(0,0,-1);
+   forward.normalize();
+   panel.position.copy(pos).addScaledVector(forward,2.05);
+   panel.position.y=pos.y-.02;
+   panel.lookAt(pos);
+ }
 function vrSetText(id,t){$(id).setAttribute('value',t||'');}
 function vrClear(){vrButtonHolder.replaceChildren();}
 function vrAddButton(label,y,click,accent='#287c76'){
  const g=el('a-entity',{position:V(0,y,.045)},vrButtonHolder);
- const plate=el('a-plane',{width:3.48,height:.39,material:`color: ${accent}; shader: flat; side: double`},g);
+  const plate=el('a-plane',{width:3.48,height:.43,material:`color: ${accent}; shader: flat; side: double; depthTest: false`},g);
  plate.classList.add('touchable');plate.addEventListener('click',click);
  const caption=text3(label,0,-.045,.012,3.17,'#ffffff',g,{wrapCount:46});caption.setAttribute('align','center');
  return g;
 }
-function vrShow(mode,title,sceneText,question,opts){
- vrSetText('vrTag',mode);vrSetText('vrTitle',title);vrSetText('vrScene',sceneText);vrSetText('vrQuestion',question);
+ function vrShow(mode,title,sceneText,question,opts){
+  const panel=$('panelVR');
+  const needPlace=scene.is('vr-mode')&&!panel.getAttribute('visible');
+  vrSetText('vrTag',mode);vrSetText('vrTitle',title);vrSetText('vrScene',sceneText);vrSetText('vrQuestion',question);
  vrClear();opts.forEach((o,i)=>vrAddButton(o.label,[-.38,-.83,-1.28][i]??-.38-i*.45,o.go,o.color||'#257a76'));
- $('panelVR').setAttribute('visible',scene.is('vr-mode'));
-}
+  if(needPlace)positionVRPanel();
+  panel.setAttribute('visible',scene.is('vr-mode'));
+ }
 function displayDialog(tag,title,sceneText,question,buttons){
  $('dlgTag').textContent=tag;$('dlgTitle').textContent=title;$('dlgScene').textContent=sceneText;
  $('dlgScene').style.display=sceneText?'block':'none';$('dlgQuestion').textContent=question;
@@ -732,7 +782,7 @@ function help(){
  state.current='help';state.mode='help';
  displayDialog('INSTRUCCIONES','Moverse con seguridad','PC: WASD para andar, ratón para mirar y E para interactuar. MÓVIL: mantén pulsadas las flechas táctiles para avanzar, retroceder o ir a los lados; desliza el dedo en la escena para mirar. Pulsa INTERACTUAR cerca de las misiones o las fotos. QUEST 3S: usa el joystick izquierdo para desplazarte, la cabeza para mirar y el gatillo para seleccionar.',
  'Acércate a cualquiera de las fotografías reales para conocer su historia. En móvil también puedes tocar INTERACTUAR, y las preguntas se contestan tocando las respuestas. Puedes parar en cualquier momento. En VR, mantente dentro del límite de seguridad.',[{text:'Entendido, seguir explorando',go:closeDialog}]);
- vrShow('INSTRUCCIONES','CONTROLES VR','Stick izquierdo: avanzar. Gira la cabeza. Usa gatillo o mirada para elegir.', 'Acercate a una foto para leer sobre nuestro centro. Respeta el limite de seguridad.',[{label:'VOLVER A LA MISION',go:closeDialog}]);
+ vrShow('INSTRUCCIONES','CONTROLES VR','Joystick izquierdo: caminar despacio. Gira la cabeza. Apunta y pulsa el gatillo para elegir.', 'A (mando derecho): interactuar cerca. Y (mando izquierdo): salto a otra zona sin caminar.',[{label:'VOLVER A LA MISION',go:closeDialog}]);
 }
 
  // Adaptación táctil: sin sustituir el giro de la cámara de A-Frame ni los mandos Quest.
@@ -798,11 +848,49 @@ function bind(){
  const act=target.dataset.action,id=target.dataset.id;
   if(act==='mission')openMission(id);if(act==='reminder')openReminder(Number(id));if(act==='gallery')openGallery(id);
  });
- scene.addEventListener('enter-vr',()=>{$('overlay').style.display='none';clearMobileMove();document.body.classList.add('in-vr');$('panelVR').setAttribute('visible',!!state.current);window.gameBlocked=!!state.current;});
- scene.addEventListener('exit-vr',()=>{document.body.classList.remove('in-vr');document.body.classList.add('game-started');$('panelVR').setAttribute('visible',false);$('dialog').style.display=state.current?'block':'none';});
+  // Los botones del mando: A abre la misión cercana, y el gatillo/laser elige opciones.
+  const right=$('mandoDerecho');
+  // Alternativa sin desplazamiento continuo: saltos cómodos entre los cinco sectores.
+  const checkpoints=[{x:-23,z:-13},{x:23,z:-13},{x:-23,z:-45},{x:23,z:-45},{x:0,z:-69},{x:0,z:8}];
+  let checkpointIndex=-1;
+  $('mandoIzquierdo').addEventListener('ybuttondown',()=>{
+    if(!scene.is('vr-mode')||state.current)return;
+    checkpointIndex=(checkpointIndex+1)%checkpoints.length;
+    const p=checkpoints[checkpointIndex],s=mundo.object3D.scale.x||1;
+    player.object3D.position.x=p.x*s;
+    player.object3D.position.z=p.z*s;
+    // La orientación física de la cabeza se conserva; no imponemos giros artificiales.
+  });
+  right.addEventListener('abuttondown',()=>{
+    if(!scene.is('vr-mode') || state.current)return;
+    const action=nearbyAction();
+    if(!action)return;
+    if(action.kind==='gallery')openGallery(action.id);
+    else if(action.kind==='reminder')openReminder(action.id);
+    else if(action.kind==='mission')openMission(action.id);
+  });
+  scene.addEventListener('enter-vr',()=>{
+    $('overlay').style.display='none';clearMobileMove();document.body.classList.add('in-vr');
+    const s=VR_WORLD_SCALE;
+    mundo.object3D.scale.setScalar(s);
+    player.object3D.position.x*=s;player.object3D.position.z*=s;
+    document.querySelectorAll('.cartelZonaVR').forEach(e=>e.object3D.scale.setScalar(.58));
+    document.querySelectorAll('.cartelTerminalVR').forEach(e=>e.object3D.scale.setScalar(.78));
+    if($('panelFotos'))$('panelFotos').object3D.scale.setScalar(.65);
+    if(state.current){positionVRPanel();$('panelVR').setAttribute('visible',true);}
+    window.gameBlocked=!!state.current;
+  });
+ scene.addEventListener('exit-vr',()=>{
+    document.body.classList.remove('in-vr');document.body.classList.add('game-started');
+    mundo.object3D.scale.setScalar(1);
+    player.object3D.position.x/=VR_WORLD_SCALE;player.object3D.position.z/=VR_WORLD_SCALE;
+    document.querySelectorAll('.cartelZonaVR,.cartelTerminalVR').forEach(e=>e.object3D.scale.setScalar(1));
+    if($('panelFotos'))$('panelFotos').object3D.scale.setScalar(1);
+    $('panelVR').setAttribute('visible',false);$('dialog').style.display=state.current?'block':'none';
+  });
  let latest=0;scene.addEventListener('loaded',()=>{setInterval(()=>{if(!window.gameBlocked){updateMap();updateMobileAction();const near=nearest();
      const gal=nearestGallery();
-     if(gal.distance<2.9&&!state.galleryAuto.has(gal.id)&&!state.galleryRead.has(gal.id)&&performance.now()>galleryAutoCooldown&&$('overlay').style.display==='none'){
+     if(!scene.is('vr-mode')&&gal.distance<2.9&&!state.galleryAuto.has(gal.id)&&!state.galleryRead.has(gal.id)&&performance.now()>galleryAutoCooldown&&$('overlay').style.display==='none'){
         openGallery(gal.id,true);return;
      }
      if(gal.distance<6.4){$('hint').textContent='FOTOS REALES · '+gallery[gal.id].label+'. Acércate para conocer su historia.';}
